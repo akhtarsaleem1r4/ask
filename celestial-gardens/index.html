@@ -1,0 +1,597 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Celestial Gardens - A 3D Dream Game</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            overflow: hidden;
+            background: #000;
+            font-family: 'Arial', sans-serif;
+        }
+        
+        #canvas-container {
+            width: 100vw;
+            height: 100vh;
+            position: fixed;
+            top: 0;
+            left: 0;
+        }
+        
+        #ui-overlay {
+            position: fixed;
+            top: 20px;
+            left: 20px;
+            color: white;
+            z-index: 100;
+            text-shadow: 0 0 10px rgba(255, 255, 255, 0.5);
+        }
+        
+        #instructions {
+            position: fixed;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: white;
+            text-align: center;
+            z-index: 100;
+            text-shadow: 0 0 10px rgba(255, 255, 255, 0.5);
+            background: rgba(0, 0, 0, 0.5);
+            padding: 15px;
+            border-radius: 10px;
+        }
+        
+        h1 {
+            font-size: 2em;
+            margin-bottom: 10px;
+            background: linear-gradient(45deg, #ff6b6b, #4ecdc4, #45b7d1);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+        
+        .stat {
+            margin: 5px 0;
+            font-size: 1.1em;
+        }
+        
+        #start-screen {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(135deg, #1a1a2e, #16213e, #0f3460);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 1000;
+            color: white;
+        }
+        
+        #start-button {
+            margin-top: 30px;
+            padding: 15px 40px;
+            font-size: 1.5em;
+            background: linear-gradient(45deg, #ff6b6b, #4ecdc4);
+            border: none;
+            border-radius: 50px;
+            color: white;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            box-shadow: 0 0 20px rgba(255, 107, 107, 0.5);
+        }
+        
+        #start-button:hover {
+            transform: scale(1.1);
+            box-shadow: 0 0 30px rgba(78, 205, 196, 0.8);
+        }
+        
+        .hidden {
+            display: none !important;
+        }
+    </style>
+</head>
+<body>
+    <div id="start-screen">
+        <h1 style="font-size: 3em; margin-bottom: 20px;">Celestial Gardens</h1>
+        <p style="font-size: 1.2em; max-width: 600px; text-align: center; line-height: 1.6;">
+            Explore a mystical floating garden among the stars. Collect glowing orbs of light 
+            to restore harmony to the celestial realm. Fly through ethereal landscapes and 
+            discover the beauty of cosmic serenity.
+        </p>
+        <button id="start-button">Begin Journey</button>
+    </div>
+    
+    <div id="canvas-container"></div>
+    
+    <div id="ui-overlay" class="hidden">
+        <h1>Celestial Gardens</h1>
+        <div class="stat">Orbs Collected: <span id="score">0</span></div>
+        <div class="stat">Altitude: <span id="altitude">0</span>m</div>
+    </div>
+    
+    <div id="instructions" class="hidden">
+        <strong>Controls:</strong><br>
+        WASD/Arrows: Move | Space: Ascend | Shift: Descend | Mouse: Look Around
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script>
+        // Game state
+        let gameStarted = false;
+        let score = 0;
+        const orbs = [];
+        const particles = [];
+        const flowers = [];
+        
+        // Camera controls
+        let cameraAngleX = 0;
+        let cameraAngleY = 0.3;
+        let cameraDistance = 15;
+        let playerPosition = new THREE.Vector3(0, 5, 0);
+        let playerVelocity = new THREE.Vector3(0, 0, 0);
+        
+        // Input state
+        const keys = {};
+        let mouseX = 0;
+        let mouseY = 0;
+        
+        // Scene setup
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+        const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+        
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(window.devicePixelRatio);
+        renderer.shadowMap.enabled = true;
+        document.getElementById('canvas-container').appendChild(renderer.domElement);
+        
+        // Lighting
+        const ambientLight = new THREE.AmbientLight(0x404040, 0.5);
+        scene.add(ambientLight);
+        
+        const moonLight = new THREE.DirectionalLight(0xffffff, 0.8);
+        moonLight.position.set(10, 20, 10);
+        moonLight.castShadow = true;
+        scene.add(moonLight);
+        
+        const starLight = new THREE.PointLight(0x4ecdc4, 0.5, 50);
+        starLight.position.set(0, 10, 0);
+        scene.add(starLight);
+        
+        // Create skybox with stars
+        function createStarfield() {
+            const starGeometry = new THREE.BufferGeometry();
+            const starMaterial = new THREE.PointsMaterial({
+                color: 0xffffff,
+                size: 0.1,
+                transparent: true,
+                opacity: 0.8
+            });
+            
+            const starVertices = [];
+            for (let i = 0; i < 5000; i++) {
+                const x = (Math.random() - 0.5) * 2000;
+                const y = (Math.random() - 0.5) * 2000;
+                const z = (Math.random() - 0.5) * 2000;
+                starVertices.push(x, y, z);
+            }
+            
+            starGeometry.setAttribute('position', new THREE.Float32BufferAttribute(starVertices, 3));
+            const stars = new THREE.Points(starGeometry, starMaterial);
+            scene.add(stars);
+        }
+        
+        createStarfield();
+        
+        // Create floating islands
+        function createFloatingIsland(x, y, z, size) {
+            const islandGroup = new THREE.Group();
+            
+            // Main island mesh
+            const islandGeometry = new THREE.DodecahedronGeometry(size, 1);
+            const islandMaterial = new THREE.MeshStandardMaterial({
+                color: 0x2d5a27,
+                roughness: 0.8,
+                metalness: 0.2
+            });
+            const island = new THREE.Mesh(islandGeometry, islandMaterial);
+            island.castShadow = true;
+            island.receiveShadow = true;
+            islandGroup.add(island);
+            
+            // Add grass/moss texture effect
+            const grassGeometry = new THREE.DodecahedronGeometry(size * 1.05, 0);
+            const grassMaterial = new THREE.MeshStandardMaterial({
+                color: 0x4a7c45,
+                roughness: 0.9,
+                transparent: true,
+                opacity: 0.7
+            });
+            const grass = new THREE.Mesh(grassGeometry, grassMaterial);
+            islandGroup.add(grass);
+            
+            // Add crystal formations
+            const crystalCount = Math.floor(Math.random() * 3) + 1;
+            for (let i = 0; i < crystalCount; i++) {
+                const crystalGeometry = new THREE.ConeGeometry(0.3, 1, 4);
+                const crystalMaterial = new THREE.MeshStandardMaterial({
+                    color: new THREE.Color().setHSL(Math.random(), 0.8, 0.6),
+                    roughness: 0.1,
+                    metalness: 0.8,
+                    transparent: true,
+                    opacity: 0.8
+                });
+                const crystal = new THREE.Mesh(crystalGeometry, crystalMaterial);
+                crystal.position.set(
+                    (Math.random() - 0.5) * size,
+                    size * 0.5,
+                    (Math.random() - 0.5) * size
+                );
+                crystal.rotation.y = Math.random() * Math.PI;
+                crystal.castShadow = true;
+                islandGroup.add(crystal);
+            }
+            
+            islandGroup.position.set(x, y, z);
+            scene.add(islandGroup);
+            return islandGroup;
+        }
+        
+        // Create magical flowers
+        function createFlower(x, y, z) {
+            const flowerGroup = new THREE.Group();
+            
+            // Stem
+            const stemGeometry = new THREE.CylinderGeometry(0.05, 0.05, 1, 8);
+            const stemMaterial = new THREE.MeshStandardMaterial({ color: 0x228B22 });
+            const stem = new THREE.Mesh(stemGeometry, stemMaterial);
+            stem.position.y = 0.5;
+            flowerGroup.add(stem);
+            
+            // Petals
+            const petalGeometry = new THREE.SphereGeometry(0.3, 8, 8);
+            const petalMaterial = new THREE.MeshStandardMaterial({
+                color: new THREE.Color().setHSL(Math.random(), 0.8, 0.6),
+                roughness: 0.3,
+                metalness: 0.1,
+                emissive: new THREE.Color().setHSL(Math.random(), 0.8, 0.3),
+                emissiveIntensity: 0.3
+            });
+            
+            for (let i = 0; i < 5; i++) {
+                const petal = new THREE.Mesh(petalGeometry, petalMaterial);
+                const angle = (i / 5) * Math.PI * 2;
+                petal.position.set(
+                    Math.cos(angle) * 0.4,
+                    1,
+                    Math.sin(angle) * 0.4
+                );
+                petal.scale.set(1, 0.3, 1);
+                flowerGroup.add(petal);
+            }
+            
+            // Glowing center
+            const centerGeometry = new THREE.SphereGeometry(0.15, 8, 8);
+            const centerMaterial = new THREE.MeshStandardMaterial({
+                color: 0xffff00,
+                emissive: 0xffff00,
+                emissiveIntensity: 0.8
+            });
+            const center = new THREE.Mesh(centerGeometry, centerMaterial);
+            center.position.y = 1;
+            flowerGroup.add(center);
+            
+            flowerGroup.position.set(x, y, z);
+            scene.add(flowerGroup);
+            flowers.push(flowerGroup);
+            return flowerGroup;
+        }
+        
+        // Create collectible orbs
+        function createOrb(x, y, z) {
+            const orbGeometry = new THREE.SphereGeometry(0.5, 16, 16);
+            const orbMaterial = new THREE.MeshStandardMaterial({
+                color: 0xffd700,
+                roughness: 0.1,
+                metalness: 0.8,
+                emissive: 0xffd700,
+                emissiveIntensity: 0.5,
+                transparent: true,
+                opacity: 0.9
+            });
+            const orb = new THREE.Mesh(orbGeometry, orbMaterial);
+            orb.position.set(x, y, z);
+            orb.castShadow = true;
+            
+            // Add point light to orb
+            const orbLight = new THREE.PointLight(0xffd700, 1, 5);
+            orb.add(orbLight);
+            
+            scene.add(orb);
+            orbs.push({ mesh: orb, baseY: y, offset: Math.random() * Math.PI * 2 });
+            return orb;
+        }
+        
+        // Create particle system for magical effects
+        function createParticle(x, y, z) {
+            const particleGeometry = new THREE.SphereGeometry(0.1, 4, 4);
+            const particleMaterial = new THREE.MeshStandardMaterial({
+                color: new THREE.Color().setHSL(Math.random(), 0.8, 0.7),
+                transparent: true,
+                opacity: 0.8,
+                emissive: new THREE.Color().setHSL(Math.random(), 0.8, 0.5),
+                emissiveIntensity: 0.5
+            });
+            const particle = new THREE.Mesh(particleGeometry, particleMaterial);
+            particle.position.set(x, y, z);
+            particle.velocity = new THREE.Vector3(
+                (Math.random() - 0.5) * 0.1,
+                (Math.random() - 0.5) * 0.1,
+                (Math.random() - 0.5) * 0.1
+            );
+            particle.life = 100;
+            scene.add(particle);
+            particles.push(particle);
+        }
+        
+        // Generate world
+        const islands = [];
+        for (let i = 0; i < 15; i++) {
+            const x = (Math.random() - 0.5) * 100;
+            const y = (Math.random() - 0.5) * 20 + 5;
+            const z = (Math.random() - 0.5) * 100;
+            const size = Math.random() * 3 + 2;
+            const island = createFloatingIsland(x, y, z, size);
+            islands.push(island);
+            
+            // Add flowers to larger islands
+            if (size > 3) {
+                for (let j = 0; j < 3; j++) {
+                    const fx = x + (Math.random() - 0.5) * size;
+                    const fz = z + (Math.random() - 0.5) * size;
+                    createFlower(fx, y + size, fz);
+                }
+            }
+        }
+        
+        // Create orbs to collect
+        for (let i = 0; i < 20; i++) {
+            const x = (Math.random() - 0.5) * 80;
+            const y = Math.random() * 15 + 2;
+            const z = (Math.random() - 0.5) * 80;
+            createOrb(x, y, z);
+        }
+        
+        // Player mesh
+        const playerGeometry = new THREE.SphereGeometry(0.5, 16, 16);
+        const playerMaterial = new THREE.MeshStandardMaterial({
+            color: 0x4ecdc4,
+            roughness: 0.2,
+            metalness: 0.8,
+            emissive: 0x4ecdc4,
+            emissiveIntensity: 0.3
+        });
+        const player = new THREE.Mesh(playerGeometry, playerMaterial);
+        player.castShadow = true;
+        scene.add(player);
+        
+        // Player glow effect
+        const playerLight = new THREE.PointLight(0x4ecdc4, 1, 10);
+        player.add(playerLight);
+        
+        // Event listeners
+        document.addEventListener('keydown', (e) => {
+            keys[e.code] = true;
+        });
+        
+        document.addEventListener('keyup', (e) => {
+            keys[e.code] = false;
+        });
+        
+        document.addEventListener('mousemove', (e) => {
+            if (gameStarted) {
+                mouseX = e.movementX || 0;
+                mouseY = e.movementY || 0;
+            }
+        });
+        
+        document.addEventListener('click', () => {
+            if (gameStarted) {
+                document.body.requestPointerLock();
+            }
+        });
+        
+        // Start button
+        document.getElementById('start-button').addEventListener('click', () => {
+            document.getElementById('start-screen').classList.add('hidden');
+            document.getElementById('ui-overlay').classList.remove('hidden');
+            document.getElementById('instructions').classList.remove('hidden');
+            gameStarted = true;
+            document.body.requestPointerLock();
+        });
+        
+        // Handle window resize
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+        
+        // Update camera position
+        function updateCamera() {
+            cameraAngleX += mouseX * 0.002;
+            cameraAngleY = Math.max(-Math.PI/2, Math.min(Math.PI/2, cameraAngleY + mouseY * 0.002));
+            
+            const offsetX = cameraDistance * Math.sin(cameraAngleX) * Math.cos(cameraAngleY);
+            const offsetY = cameraDistance * Math.sin(cameraAngleY);
+            const offsetZ = cameraDistance * Math.cos(cameraAngleX) * Math.cos(cameraAngleY);
+            
+            camera.position.set(
+                playerPosition.x + offsetX,
+                playerPosition.y + offsetY,
+                playerPosition.z + offsetZ
+            );
+            camera.lookAt(playerPosition);
+            
+            mouseX = 0;
+            mouseY = 0;
+        }
+        
+        // Update player movement
+        function updatePlayer() {
+            if (!gameStarted) return;
+            
+            const speed = 0.1;
+            const moveDirection = new THREE.Vector3();
+            
+            // Forward/backward
+            if (keys['KeyW'] || keys['ArrowUp']) {
+                moveDirection.z -= 1;
+            }
+            if (keys['KeyS'] || keys['ArrowDown']) {
+                moveDirection.z += 1;
+            }
+            
+            // Left/right
+            if (keys['KeyA'] || keys['ArrowLeft']) {
+                moveDirection.x -= 1;
+            }
+            if (keys['KeyD'] || keys['ArrowRight']) {
+                moveDirection.x += 1;
+            }
+            
+            // Up/down
+            if (keys['Space']) {
+                playerVelocity.y += 0.01;
+            }
+            if (keys['ShiftLeft'] || keys['ShiftRight']) {
+                playerVelocity.y -= 0.01;
+            }
+            
+            // Apply movement relative to camera angle
+            if (moveDirection.length() > 0) {
+                moveDirection.normalize();
+                const cosAngle = Math.cos(cameraAngleX);
+                const sinAngle = Math.sin(cameraAngleX);
+                
+                playerVelocity.x += (moveDirection.x * cosAngle - moveDirection.z * sinAngle) * speed;
+                playerVelocity.z += (moveDirection.x * sinAngle + moveDirection.z * cosAngle) * speed;
+            }
+            
+            // Apply friction
+            playerVelocity.multiplyScalar(0.95);
+            playerVelocity.y *= 0.98;
+            
+            // Update position
+            playerPosition.add(playerVelocity);
+            
+            // Boundary checks
+            playerPosition.x = Math.max(-50, Math.min(50, playerPosition.x));
+            playerPosition.z = Math.max(-50, Math.min(50, playerPosition.z));
+            playerPosition.y = Math.max(1, Math.min(30, playerPosition.y));
+            
+            // Update player mesh
+            player.position.copy(playerPosition);
+            
+            // Update UI
+            document.getElementById('altitude').textContent = Math.round(playerPosition.y);
+        }
+        
+        // Update orbs animation and collision detection
+        function updateOrbs() {
+            const time = Date.now() * 0.001;
+            
+            orbs.forEach((orbData, index) => {
+                const { mesh, baseY, offset } = orbData;
+                
+                // Floating animation
+                mesh.position.y = baseY + Math.sin(time + offset) * 0.5;
+                mesh.rotation.y += 0.02;
+                mesh.rotation.z += 0.01;
+                
+                // Collision detection
+                const distance = playerPosition.distanceTo(mesh.position);
+                if (distance < 1.0) {
+                    // Collect orb
+                    scene.remove(mesh);
+                    orbs.splice(index, 1);
+                    score += 10;
+                    document.getElementById('score').textContent = score;
+                    
+                    // Create particle explosion
+                    for (let i = 0; i < 10; i++) {
+                        createParticle(mesh.position.x, mesh.position.y, mesh.position.z);
+                    }
+                    
+                    // Spawn new orb elsewhere
+                    setTimeout(() => {
+                        const x = (Math.random() - 0.5) * 80;
+                        const y = Math.random() * 15 + 2;
+                        const z = (Math.random() - 0.5) * 80;
+                        createOrb(x, y, z);
+                    }, 3000);
+                }
+            });
+        }
+        
+        // Update flowers animation
+        function updateFlowers() {
+            const time = Date.now() * 0.001;
+            flowers.forEach((flower, index) => {
+                flower.rotation.y = Math.sin(time + index) * 0.2;
+                flower.children.forEach((child, childIndex) => {
+                    if (childIndex > 0 && childIndex < 6) { // Petals
+                        child.position.y = 1 + Math.sin(time * 2 + index + childIndex) * 0.1;
+                    }
+                });
+            });
+        }
+        
+        // Update particles
+        function updateParticles() {
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const particle = particles[i];
+                particle.position.add(particle.velocity);
+                particle.life--;
+                particle.material.opacity = particle.life / 100;
+                
+                if (particle.life <= 0) {
+                    scene.remove(particle);
+                    particles.splice(i, 1);
+                }
+            }
+        }
+        
+        // Animation loop
+        function animate() {
+            requestAnimationFrame(animate);
+            
+            updatePlayer();
+            updateCamera();
+            updateOrbs();
+            updateFlowers();
+            updateParticles();
+            
+            // Rotate islands slowly
+            islands.forEach((island, index) => {
+                island.rotation.y += 0.001 * (index % 3 - 1);
+            });
+            
+            renderer.render(scene, camera);
+        }
+        
+        // Start animation
+        animate();
+    </script>
+</body>
+</html>
