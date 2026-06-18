@@ -1,0 +1,166 @@
+# Prisma Schema for PDF SaaS Platform
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id            String    @id @default(uuid())
+  email         String    @unique
+  name          String?
+  passwordHash  String?
+  googleId      String?   @unique
+  emailVerified Boolean   @default(false)
+  plan          UserPlan  @default(FREE)
+  planExpiresAt DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  
+  subscriptions Subscription[]
+  apiKeys       ApiKey[]
+  tasks         Task[]
+  teamMemberships TeamMember[]
+  
+  @@index([email])
+  @@index([googleId])
+}
+
+enum UserPlan {
+  FREE
+  WEEK
+  MONTHLY
+  ANNUAL
+}
+
+model Subscription {
+  id                String   @id @default(uuid())
+  userId            String
+  user              User     @relation(fields: [userId], references: [id])
+  stripeCustomerId  String?  @unique
+  stripeSubscriptionId String? @unique
+  plan              UserPlan
+  status            SubscriptionStatus @default(ACTIVE)
+  currentPeriodStart DateTime
+  currentPeriodEnd   DateTime
+  cancelAtPeriodEnd  Boolean @default(false)
+  canceledAt        DateTime?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  
+  @@index([userId])
+  @@index([stripeCustomerId])
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  CANCELED
+  PAST_DUE
+  TRIALING
+}
+
+model ApiKey {
+  id          String   @id @default(uuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id])
+  key         String   @unique
+  name        String
+  publishable Boolean  @default(false)
+  lastUsedAt  DateTime?
+  createdAt   DateTime @default(now())
+  
+  @@index([userId])
+  @@index([key])
+}
+
+model Task {
+  id          String     @id @default(uuid())
+  userId      String?
+  user        User?      @relation(fields: [userId], references: [id])
+  type        TaskType
+  status      TaskStatus @default(PENDING)
+  progress    Int        @default(0)
+  inputFiles  Json       // Array of input file metadata
+  outputFile  Json?      // Output file metadata
+  error       String?
+  options     Json?      // Task-specific options
+  createdAt   DateTime   @default(now())
+  completedAt DateTime?
+  
+  @@index([userId])
+  @@index([status])
+  @@index([createdAt])
+}
+
+enum TaskType {
+  MERGE
+  SPLIT
+  COMPRESS
+  CONVERT
+  ROTATE
+  CROP
+  WATERMARK
+  PROTECT
+  UNLOCK
+  OCR
+  REPAIR
+  HTML_TO_PDF
+  WORKFLOW
+}
+
+enum TaskStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+model TeamMember {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  teamId    String
+  team      Team     @relation(fields: [teamId], references: [id])
+  role      TeamRole @default(MEMBER)
+  createdAt DateTime @default(now())
+  
+  @@unique([userId, teamId])
+}
+
+enum TeamRole {
+  OWNER
+  ADMIN
+  MEMBER
+}
+
+model Team {
+  id          String   @id @default(uuid())
+  name        String
+  ownerUserId String
+  seats       Int      @default(1)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  members     TeamMember[]
+  
+  @@index([ownerUserId])
+}
+
+model AuditLog {
+  id        String   @id @default(uuid())
+  userId    String?
+  action    String
+  resource  String
+  resourceId String?
+  metadata  Json?
+  ipAddress String?
+  createdAt DateTime @default(now())
+  
+  @@index([userId])
+  @@index([createdAt])
+  @@index([action])
+}
